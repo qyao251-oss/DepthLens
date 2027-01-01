@@ -1,0 +1,28 @@
+# DepthLens Desktop · Windows x64 test build
+
+**2027-01-01 · Experimental · US live data verification pending**
+
+DepthLens extends [Niketion/flowdepth at af06eb9](https://github.com/Niketion/flowdepth/tree/af06eb90944d9e5ea94ff8b2f158d439dc901db7), itself derived from [Flowsurface](https://github.com/flowsurface-rs/flowsurface). The upstream authors created the heatmap, execution bubbles, footprint charts, multi-venue dashboard, indicators, cache and reconnect framework. These features remain available. The changes below were made in DepthLens on 2026-12-31 and 2027-01-01.
+
+## Improvements over the base version
+
+- **OKX startup.** Each requested channel and instrument must be acknowledged. Matching data that arrives early is queued in order within bounded limits. The first valid book snapshot reaches the chart immediately. A rejected request, timeout or overflow triggers a fresh subscription.
+- **Book integrity and recovery.** Check each update against the last sequence, handle idle updates and valid sequence resets, discard stale state after a gap or disconnect, and wait for a fresh snapshot. Bound the socket reader queue and wait for slow consumers to catch up.
+- **Trade processing.** Remember up to 4,096 recent numeric execution IDs per instrument across automatic retries. Bucket bubbles by execution timestamp in both heatmap renderers. Public trade batches may combine executions.
+- **Windows workflow.** Add an isolated US OKX profile, partial Chinese localization, improved search for delimited symbols, read-only connection diagnostics and clearer degraded startup states. Optional session restoration requires a prior sign-in in that profile.
+- **Chart checks.** Compare the GPU heatmap, bubbles and one-minute footprint in one window. Both live checks require advancing book timestamps, a matching trade and the current minute bar. The separate offline fixture is clearly labeled.
+
+## Validation and limitations
+
+- The Windows x64 test package was built at local revision `6af8ae373cd6`. The public repository adds documentation and the original repository introduction. The source package includes its own matching revision.
+- All 560 tests selected by the standard workspace gate passed. Of 11 tests skipped by default, two GPU checks and two 10,000-bar stress tests passed when run separately. The remaining seven require network or local profile fixtures. Both indicator suites passed, covering 36 sources.
+- The scripted WebSocket regression passed ten further runs, each checking 2,049 consecutive book events followed by a gap, a missing snapshot and a closed transport. These are local simulations.
+- Compiled and opened the Windows x64 desktop and examined the three chart elements with a deterministic sample. The offline check uses 480 book snapshots, 320 simulated executions and four bars.
+- The public US ETH-USDT check stopped at transport. Windows returned 10013 for WebSocket TCP and 10053 or 10054 for HTTPS. Subscription acceptance, live chart accuracy, sustained operation and recovery against the real US service remain unverified. The test does not establish the cause outside the test environment.
+- No mainland China feed has been enabled. There is no automatic regional fallback. Use authorized endpoints only.
+- Gaps trigger a resynchronization. Lost historical order-book events may be unrecoverable. Deduplication is bounded and cannot guarantee complete trade coverage. No performance or zero-loss claim is made.
+- The default dashboard and upstream integrations are retained. They have not all been independently retested. Saved layout and cache formats and the dependency lockfile are unchanged. The US launcher uses its own data directory.
+
+## Source and credits
+
+The test package includes matching source and the GPL-3.0-or-later license. The Rust package version remains 0.8.10 for compatibility. Identify builds by their DepthLens Git commit. This is an independent project. AI assistance was used for adapter changes, Windows integration, regression tests and documentation.

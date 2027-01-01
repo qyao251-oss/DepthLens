@@ -1,0 +1,9 @@
+.DS_Store
+/target
+/.vscode
+*.log
+*.zip
+*.bat
+*.ps1
+/DepthLens-reference.webp
+/HANDOFF.md
