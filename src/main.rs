@@ -107,7 +107,9 @@ fn main() {
     if let Some(mode @ ("--fixture-charts" | "--check-charts")) = std::env::args().nth(1).as_deref()
     {
         if let Err(error) = chart::check::run(mode == "--fixture-charts") {
-            log::error!("Chart check failed: {error}");
+            let message = format!("Chart check failed: {error}");
+            log::error!("{message}");
+            logger::report_stderr(&message);
             std::process::exit(1);
         }
         return;
@@ -134,6 +136,7 @@ fn main() {
         let message = format!("Runtime error: {err}");
         log::error!("{message}");
         logger::report_stderr(&message);
+        std::process::exit(1);
     }
 }
 

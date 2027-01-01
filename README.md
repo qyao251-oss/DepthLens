@@ -23,10 +23,12 @@ Flowdepth already provides the heatmap, adaptive execution bubbles, footprint, c
 
 ## Run on Windows
 
-Extract the whole test package. Keep the executable, assets and launchers together. Open **Start-US.cmd** to choose a spot pair. Select **1** for charts, **2** for a short check or **3** for a two-minute continuity test. The diagnostics use public market data and never place orders.
+Extract the whole test package. Double-click **DepthLens.exe** for the default ETH-USDT chart. For another pair, open **Start-US.cmd**. Select **1** for charts, **2** for a short check or **3** for a two-minute continuity test. The diagnostics use public market data and never place orders.
 
 | Launcher | Purpose |
 | --- | --- |
+| `DepthLens.exe` | Open the US spot chart directly and monitor startup. [Troubleshoot a missing window](DEPTHLENS.md#if-the-menu-opens-but-the-chart-does-not). |
+| `Charts-Compat.cmd` | Try the OpenGL backend with the same live data source for this run. |
 | `Start-US.cmd` | Select BTC-USDT, ETH-USDT, SOL-USDT or another supported OKX US spot pair. |
 | `Charts-Offline.cmd` | Inspect the synthetic chart sample without a connection. |
 | `Check-OKX-US.cmd` | Test US public ETH-USDT spot metadata, REST history, depth, trades and candles. Inspect `%LOCALAPPDATA%\DepthLensDesktop-US\okx-check.log`. |

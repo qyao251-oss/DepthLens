@@ -1,0 +1,2 @@
+# Keep CMD line endings in git archive on every build host.
+*.cmd -text whitespace=cr-at-eol

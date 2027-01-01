@@ -4,6 +4,16 @@ This test build derives from [Flowdepth](https://github.com/Niketion/flowdepth) 
 
 AI-assisted changes on 2026-12-31 include the title, partial Chinese localization, symbol search and Windows launchers. This iteration fixes perpetual search for delimited OKX symbols, waits for each subscription confirmation, publishes the initial order book immediately and checks every incremental predecessor. It recognizes empty keepalives and maintenance sequence resets, drops unsynchronized cache state on reconnect and retains numeric public trade IDs. The global REST address follows the [OKX API guide](https://www.okx.com/docs-v5/en/). Regional endpoint requirements still apply.
 
+## If the menu opens but the chart does not
+
+1. Extract the whole ZIP to a new local folder. Double-click **DepthLens.exe** beside the **bin** folder. This opens the same ETH-USDT chart as menu choices 2 and 1 without invoking a command script. It uses the US profile and honors an explicit instrument override.
+   Check for **bin\flowsurface.exe** (charts) and **bin\okx_probe.exe** (network checks). The nested source ZIP and the GitHub source download contain no compiled executables. A missing probe does not stop the chart.
+2. Keep the console open. It reports missing files, creation of the chart process, and detection of a visible top-level window. It warns after 15 seconds without a visible window. A window alone cannot verify chart rendering or live data. Check Alt+Tab before opening another instance.
+3. If the first attempt fails, close that instance and try **Charts-Compat.cmd**. This requests OpenGL for one run and keeps the same live service. The graphics driver must support it. **Charts-Offline.cmd** tests the standard graphics path with a labeled synthetic sample and no network. For offline OpenGL, use **DepthLens.exe --offline --gl**.
+4. If a window opens but no market data appears, run **Check-OKX-US.cmd**.
+
+The launcher overwrites **launch.log** in the US profile for each run. Inspect the last status or error code before restarting. The app normally writes **logs\flowsurface-current.log** in that profile. An early failure can occur before the app creates a log. Share only relevant error lines, with personal paths removed. No log is automatically sent. Use **DepthLens.exe --no-pause** for unattended checks.
+
 ## US spot checks
 
 Run `Start-US.cmd` from the extracted package to select a public spot pair and open the heatmap, trade bubbles and footprint together. The other menu options run a short probe or a two-minute continuity check. Instrument metadata determines the tick size and quantity units. An unsupported pair stops the check. The menu changes only the selected process and never saves a layout.
@@ -73,6 +83,6 @@ The workspace opens after at most six seconds of startup loading, even if some v
 
 ## Packaging and review
 
-Run `python scripts/package-depthlens.py` from a clean Windows x64 checkout immediately after building both binaries. It uses the tracked source tree for the source archive and assets. The resulting ZIP and SHA-256 file are under `target/release`. The desktop revision is checked before packaging. Always rebuild the diagnostic from the same checkout, since it lacks the embedded desktop revision.
+Run `python scripts/package-depthlens.py` from a clean Windows x64 checkout immediately after building the desktop, launcher and probe. It uses the tracked source tree for the source archive and assets. The resulting ZIP and SHA-256 file are under `target/release`. The desktop revision is checked before packaging. Always rebuild the diagnostic from the same checkout, since it lacks the embedded desktop revision.
 
 The optional Windows draft in GitHub Actions runs on a manual dispatch from the default branch. It attaches the source-inclusive ZIP, checksum and [change notes](RELEASE_NOTES.md). A push only runs checks. Review the draft and verify the US transport, public subscriptions, aligned streams, visible chart values and resynchronization after an interruption before describing live operation as verified. Record the actual revision and limitations.

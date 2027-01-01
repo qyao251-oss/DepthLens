@@ -2,6 +2,12 @@
 
 **2027-01-02 · Experimental · Native Windows live verification pending**
 
+## Windows chart startup
+
+If the menu closes or stalls after choosing a pair and the chart view, use **DepthLens.exe** in the extracted folder. It launches the chart directly, reports whether a visible window was detected, and records startup errors in **launch.log**. The menu checks for both executables. Missing diagnostics no longer require guessing whether the chart executable is also missing. The chart now persists runtime failures before exiting. The command scripts retain nonzero Windows crash codes on screen and use Windows line endings. **Charts-Compat.cmd** offers a separate OpenGL path. [Startup guide](DEPTHLENS.md#if-the-menu-opens-but-the-chart-does-not).
+
+These AI-assisted changes preserve the existing saved layouts, data formats, default graphics backend and US market selection. A startup warning does not identify the cause of a particular user's failure. Native chart rendering remains to be checked.
+
 ## US public spot checks
 
 The OKX desktop adapter, chart check and command-line probe now share explicit network settings for managed networks. Certificate and hostname checks remain enabled. The launcher `Start-US.cmd` selects a spot pair and starts the charts or diagnostics. Add `--soak` to the command-line probe for the extended check. See [setup](DEPTHLENS.md#us-spot-checks).
