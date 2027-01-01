@@ -27,9 +27,18 @@ impl ProxyStream {
         port: u16,
         proxy_cfg: Option<&Proxy>,
     ) -> Result<Self, AdapterError> {
+        Self::connect_tcp_with_tls(domain, port, proxy_cfg, &super::ws::TLS_CONNECTOR).await
+    }
+
+    pub(super) async fn connect_tcp_with_tls(
+        domain: &str,
+        port: u16,
+        proxy_cfg: Option<&Proxy>,
+        connector: &tokio_rustls::TlsConnector,
+    ) -> Result<Self, AdapterError> {
         if let Some(proxy) = proxy_cfg {
             log::info!("Using proxy for WS: {}", proxy);
-            return proxy.connect_tcp(domain, port).await;
+            return proxy.connect_tcp_with_tls(domain, port, connector).await;
         }
 
         let addr = format!("{domain}:{port}");
@@ -387,6 +396,16 @@ impl Proxy {
         target_host: &str,
         target_port: u16,
     ) -> Result<ProxyStream, AdapterError> {
+        self.connect_tcp_with_tls(target_host, target_port, &super::ws::TLS_CONNECTOR)
+            .await
+    }
+
+    async fn connect_tcp_with_tls(
+        &self,
+        target_host: &str,
+        target_port: u16,
+        connector: &tokio_rustls::TlsConnector,
+    ) -> Result<ProxyStream, AdapterError> {
         match self.scheme {
             ProxyScheme::Http => {
                 let proxy_addr = format!("{}:{}", self.host_for_socket_addr(), self.port);
@@ -439,10 +458,13 @@ impl Proxy {
                             AdapterError::ParseError("invalid proxy dnsname".to_string())
                         })?;
 
-                let mut tls = super::ws::TLS_CONNECTOR
-                    .connect(server_name, tcp)
-                    .await
-                    .map_err(|e| AdapterError::WebsocketError(e.to_string()))?;
+                let mut tls =
+                    tokio::time::timeout(PROXY_TUNNEL_TIMEOUT, connector.connect(server_name, tcp))
+                        .await
+                        .map_err(|_| {
+                            AdapterError::WebsocketError("Proxy TLS handshake timeout".into())
+                        })?
+                        .map_err(|e| AdapterError::WebsocketError(format!("Proxy TLS: {e}")))?;
 
                 let proxy_auth = self.auth.as_ref().map(|auth| {
                     let token = BASE64.encode(format!("{}:{}", auth.username(), auth.password()));
@@ -723,7 +745,20 @@ pub fn try_apply_proxy(
     let Some(cfg) = proxy_cfg else {
         return builder;
     };
+    match http_proxy(cfg) {
+        Ok(proxy) => builder.proxy(proxy),
+        Err(e) => {
+            log::warn!(
+                "Failed to configure proxy (scheme={}): {}",
+                cfg.scheme().as_str(),
+                e
+            );
+            builder
+        }
+    }
+}
 
+pub(super) fn http_proxy(cfg: &Proxy) -> Result<reqwest::Proxy, reqwest::Error> {
     let (scheme, auth) = (cfg.scheme(), cfg.auth());
 
     let proxy_url = match (scheme, auth) {
@@ -731,17 +766,7 @@ pub fn try_apply_proxy(
         _ => cfg.to_url_string_no_auth(),
     };
 
-    let proxy = match reqwest::Proxy::all(proxy_url) {
-        Ok(p) => p,
-        Err(e) => {
-            log::warn!(
-                "Failed to configure proxy (scheme={}): {}",
-                cfg.scheme().as_str(),
-                e
-            );
-            return builder;
-        }
-    };
+    let proxy = reqwest::Proxy::all(proxy_url)?;
     let proxy = match (scheme, auth) {
         (ProxyScheme::Http | ProxyScheme::Https, Some(auth)) => {
             proxy.basic_auth(auth.username(), auth.password())
@@ -750,5 +775,5 @@ pub fn try_apply_proxy(
     };
 
     log::debug!("Using proxy for REST: {}", cfg.to_log_string());
-    builder.proxy(proxy)
+    Ok(proxy)
 }

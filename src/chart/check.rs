@@ -119,6 +119,7 @@ struct Check {
     reason: String,
     ready: [bool; 3],
     was_synced: bool,
+    symbol: String,
 }
 
 impl Check {
@@ -129,13 +130,22 @@ impl Check {
             reason: "正在加载欧易美国站现货列表".into(),
             ready: [false; 3],
             was_synced: false,
+            symbol: String::new(),
         };
         if fixture {
             s.panels = Some(Box::new(fixture_panels()));
             s.fixture_time = Some(Instant::now());
             return (s, Task::none());
         }
-        (s, Task::run(public_feed(), std::convert::identity))
+        match okx_endpoints().diagnostic_symbol() {
+            Ok(symbol) => s.symbol = symbol,
+            Err(_) => {
+                s.reason = "请输入美国站现货交易对，例如 BTC-USDT。".into();
+                return (s, Task::none());
+            }
+        }
+        let feed = public_feed(s.symbol.clone());
+        (s, Task::run(feed, std::convert::identity))
     }
 
     fn update(&mut self, msg: Message) {
@@ -211,7 +221,11 @@ impl Check {
         let Some(p) = &self.panels else {
             return center(
                 column![
-                    text("OKX US   /   ETH-USDT   /   公开现货行情验证").size(20),
+                    text(format!(
+                        "OKX US   /   {}   /   公开现货行情验证",
+                        self.symbol
+                    ))
+                    .size(20),
                     text(&self.reason).size(15)
                 ]
                 .spacing(12),
@@ -225,12 +239,14 @@ impl Check {
                 iced::Color::from_rgb8(255, 190, 90),
             )
         } else if self.was_synced {
-            (
-                "OKX US   /   ETH-USDT   /   行情已同步",
-                iced::Color::from_rgb8(72, 214, 167),
-            )
+            ("行情已同步", iced::Color::from_rgb8(72, 214, 167))
         } else {
             (self.reason.as_str(), iced::Color::from_rgb8(250, 178, 93))
+        };
+        let label = if self.fixture_time.is_some() {
+            Cow::Borrowed(label)
+        } else {
+            Cow::Owned(format!("OKX US   /   {}   /   {label}", self.symbol))
         };
         let left = column![
             text("盘口热力图   /   500 ms   +   成交气泡").size(15),
@@ -276,8 +292,8 @@ fn slot(kind: &StreamKind) -> usize {
     }
 }
 
-fn public_feed() -> impl iced::futures::Stream<Item = Message> {
-    iced::stream::channel(64, async |mut tx| {
+fn public_feed(symbol: String) -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(64, async move |mut tx| {
         if okx_endpoints().region != "US" {
             let _ = tx
                 .send(Message::Fault(
@@ -286,18 +302,20 @@ fn public_feed() -> impl iced::futures::Stream<Item = Message> {
                 .await;
             return;
         }
-        let Ok(client) = reqwest::Client::builder()
-            .timeout(Duration::from_secs(12))
-            .build()
-        else {
-            let _ = tx
-                .send(Message::Fault("HTTP client unavailable".into()))
-                .await;
-            return;
+        let handles = match AdapterHandles::okx_public() {
+            Ok((handles, _)) => handles,
+            Err(e) => {
+                log::error!("OKX US network configuration | {e}");
+                let _ = tx
+                    .send(Message::Fault(
+                        "OKX 网络配置无效，请运行 Check-OKX-US.cmd 查看原因。".into(),
+                    ))
+                    .await;
+                return;
+            }
         };
-        let handles = AdapterHandles::spawn_venues(&client, [Venue::Okex], None);
         let venue = Exchange::OkexSpot;
-        let ticker = Ticker::new(okx_endpoints().sample, venue);
+        let ticker = Ticker::new(&symbol, venue);
         let info = loop {
             let result = tokio::time::timeout(
                 Duration::from_secs(17),
@@ -307,13 +325,20 @@ fn public_feed() -> impl iced::futures::Stream<Item = Message> {
             let why = match result {
                 Ok(Ok(map)) => match map.get(&ticker).copied().flatten() {
                     Some(info) => break info,
-                    None => "当前美国站现货列表中没有 ETH-USDT".to_string(),
+                    None => {
+                        let _ = tx
+                            .send(Message::Fault(format!(
+                                "当前可用的美国站现货列表中没有 {symbol}，请重新选择交易对。"
+                            )))
+                            .await;
+                        return;
+                    }
                 },
                 Ok(Err(e)) => {
                     log::warn!("OKX US metadata | {e}");
-                    "未能加载美国站现货列表，请运行 Check-OKX-US.cmd 查看网络诊断".into()
+                    "未能加载美国站现货列表，请运行 Check-OKX-US.cmd 查看网络诊断"
                 }
-                Err(_) => "美国站现货列表请求超时".into(),
+                Err(_) => "美国站现货列表请求超时",
             };
             if tx
                 .send(Message::Fault(format!("{why}。15 秒后自动重试。")))

@@ -1,5 +1,11 @@
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 set "DEPTHLENS_OKX_US=1"
-call "%~dp0Check-OKX.cmd" "%~1"
+cd /d "%~dp0" || goto missing
+if not exist "Check-OKX.cmd" goto missing
+call ".\Check-OKX.cmd" "%~1"
 exit /b %errorlevel%
+:missing
+echo Please extract the whole ZIP before launching DepthLens.
+if /i not "%~1"=="--no-pause" pause
+exit /b 1

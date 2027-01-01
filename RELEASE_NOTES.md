@@ -1,10 +1,32 @@
 # DepthLens Desktop · Windows x64 test build
 
-**2027-01-01 · Experimental · US live data verification pending**
+**2027-01-02 · Experimental · Native Windows live verification pending**
+
+## Windows chart startup
+
+If the menu closes or stalls after choosing a pair and the chart view, use **DepthLens.exe** in the extracted folder. It launches the chart directly, reports whether a visible window was detected, and records startup errors in **launch.log**. The menu checks for both executables. Missing diagnostics no longer require guessing whether the chart executable is also missing. The chart now persists runtime failures before exiting. The command scripts retain nonzero Windows crash codes on screen and use Windows line endings. **Charts-Compat.cmd** offers a separate OpenGL path. [Startup guide](DEPTHLENS.md#if-the-menu-opens-but-the-chart-does-not).
+
+These AI-assisted changes preserve the existing saved layouts, data formats, default graphics backend and US market selection. A startup warning does not identify the cause of a particular user's failure. Native chart rendering remains to be checked.
+
+## US public spot checks
+
+The OKX desktop adapter, chart check and command-line probe now share explicit network settings for managed networks. Certificate and hostname checks remain enabled. The launcher `Start-US.cmd` selects a spot pair and starts the charts or diagnostics. Add `--soak` to the command-line probe for the extended check. See [setup](DEPTHLENS.md#us-spot-checks).
+
+The following live samples used the Rust probe on Linux with a network-provided proxy and trust bundle. Times are UTC on 2027-01-01. Each run checked public metadata, a REST snapshot, three previous one-minute candles and the books, trades and candle1m streams. Trade counts refer to received public trade records, which can aggregate executions.
+
+| Instrument | Observation | Result |
+| --- | --- | --- |
+| ETH-USDT | 16:41:28–16:43:31 | Passed 120 seconds after initial alignment. The full sample contained 955 book frames, 39 trade records and 36 candle updates. Three consecutive minute buckets aligned, with no retries. The largest gap between advancing book timestamps was 700 ms. |
+| BTC-USDT | 16:42:35–16:42:43 | After the first snapshot a local test relay closed the three test sockets once. The client resubscribed, received a fresh 400-by-400 snapshot about 4.4 seconds after the interruption and aligned again about 7.3 seconds after it. |
+| SOL-USDT | 16:42:50–16:42:58 | The short check aligned with 35 book frames, one trade record and two candle updates. |
+
+These samples do not measure frame rate, prove uninterrupted delivery, or verify Windows network access. The test relay is separate from the application. There are no credentials, relay endpoints or custom roots in the package. The new launcher, native chart values and live recovery on Windows still need a Windows run. The adapter changes, tests and documentation were developed with AI assistance.
+
+## Previous Windows test build · 2027-01-01
 
 DepthLens extends [Niketion/flowdepth at af06eb9](https://github.com/Niketion/flowdepth/tree/af06eb90944d9e5ea94ff8b2f158d439dc901db7), itself derived from [Flowsurface](https://github.com/flowsurface-rs/flowsurface). The upstream authors created the heatmap, execution bubbles, footprint charts, multi-venue dashboard, indicators, cache and reconnect framework. These features remain available. The changes below were made in DepthLens on 2026-12-31 and 2027-01-01.
 
-## Improvements over the base version
+### Improvements over the base version
 
 - **OKX startup.** Each requested channel and instrument must be acknowledged. Matching data that arrives early is queued in order within bounded limits. The first valid book snapshot reaches the chart immediately. A rejected request, timeout or overflow triggers a fresh subscription.
 - **Book integrity and recovery.** Check each update against the last sequence, handle idle updates and valid sequence resets, discard stale state after a gap or disconnect, and wait for a fresh snapshot. Bound the socket reader queue and wait for slow consumers to catch up.
@@ -12,7 +34,7 @@ DepthLens extends [Niketion/flowdepth at af06eb9](https://github.com/Niketion/fl
 - **Windows workflow.** Add an isolated US OKX profile, partial Chinese localization, improved search for delimited symbols, read-only connection diagnostics and clearer degraded startup states. Optional session restoration requires a prior sign-in in that profile.
 - **Chart checks.** Compare the GPU heatmap, bubbles and one-minute footprint in one window. Both live checks require advancing book timestamps, a matching trade and the current minute bar. The separate offline fixture is clearly labeled.
 
-## Validation and limitations
+### Validation and limitations
 
 - The Windows x64 test package was built at local revision `6af8ae373cd6`. The public repository adds documentation and the original repository introduction. The source package includes its own matching revision.
 - All 560 tests selected by the standard workspace gate passed. Of 11 tests skipped by default, two GPU checks and two 10,000-bar stress tests passed when run separately. The remaining seven require network or local profile fixtures. Both indicator suites passed, covering 36 sources.

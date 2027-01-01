@@ -1,6 +1,6 @@
 @echo off
-setlocal
-cd /d "%~dp0" || exit /b 1
+setlocal DisableDelayedExpansion
+cd /d "%~dp0" || goto :fail
 set "APP=target\release\flowsurface.exe"
 if exist "bin\flowsurface.exe" set "APP=bin\flowsurface.exe"
 if not exist "%APP%" (
@@ -15,10 +15,14 @@ if not exist "%FLOWSURFACE_DATA_PATH%\" mkdir "%FLOWSURFACE_DATA_PATH%" || goto 
 set "MODE="
 if /i "%~2"=="--check-charts" set "MODE=--check-charts"
 if /i "%~2"=="--fixture-charts" set "MODE=--fixture-charts"
+echo Opening DepthLens %MODE% ...
+echo If no chart window appears, try Charts-Compat.cmd after closing the current process.
 "%APP%" %MODE%
-if errorlevel 1 goto :fail
-exit /b 0
+set "RESULT=%errorlevel%"
+if "%RESULT%"=="0" exit /b 0
+echo Desktop exit code %RESULT%.
 :fail
-echo Launch failed. Check the application log in the DepthLensDesktop data directory.
+echo Launch failed. Check that the complete ZIP was extracted to a local folder.
+if defined FLOWSURFACE_DATA_PATH echo Application log "%FLOWSURFACE_DATA_PATH%\logs\flowsurface-current.log"
 if /i not "%~1"=="--no-pause" pause
 exit /b 1

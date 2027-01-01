@@ -21,7 +21,7 @@ async fn connect() -> DepthAdapter {
         info(),
         StreamTicksize::Client,
         PushFrequency::ServerDefault,
-        None,
+        OkxTransport::default(),
     );
     a.on_connected().await;
     assert!(!a.is_ready());
@@ -151,7 +151,7 @@ async fn explicit_rejection_surfaces_the_exchange_error() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn aggressive_side_volume_and_trade_ids_survive_batching() {
-    let mut a = trade_adapter(&[info()], MarketKind::LinearPerps, None);
+    let mut a = trade_adapter(&[info()], MarketKind::LinearPerps, OkxTransport::default());
     a.on_connected().await;
     a.on_text(br#"{"event":"subscribe","arg":{"channel":"trades","instId":"ETH-USDT-SWAP"}}"#)
         .await
@@ -275,7 +275,11 @@ async fn multiple_acks_gate_all_trades_including_already_confirmed_symbols() {
         0.01,
         Some(0.01),
     );
-    let mut a = trade_adapter(&[info(), second], MarketKind::LinearPerps, None);
+    let mut a = trade_adapter(
+        &[info(), second],
+        MarketKind::LinearPerps,
+        OkxTransport::default(),
+    );
     a.on_connected().await;
     let ack = br#"{"event":"subscribe","arg":{"channel":"trades","instId":"ETH-USDT-SWAP"}}"#;
     a.on_text(ack).await.unwrap();
@@ -297,7 +301,7 @@ async fn candles_before_confirmation_survive_in_arrival_order() {
         subscription: Subscription::new(
             json!({"op":"subscribe","args":[{"channel":"candle1m","instId":SYMBOL}]}),
         ),
-        proxy_cfg: None,
+        transport: OkxTransport::default(),
         lookup: Arc::new(HashMap::from([(
             ("candle1m".into(), SYMBOL.into()),
             (info(), Timeframe::M1),
@@ -434,7 +438,7 @@ async fn websocket_pressure_gap_and_automatic_resubscription() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn replayed_ids_do_not_double_count_but_late_trades_survive() {
-    let mut a = trade_adapter(&[info()], MarketKind::LinearPerps, None);
+    let mut a = trade_adapter(&[info()], MarketKind::LinearPerps, OkxTransport::default());
     for (id, expected) in [(31, 1), (31, 0), (30, 1)] {
         a.on_connected().await;
         a.on_text(br#"{"event":"subscribe","arg":{"channel":"trades","instId":"ETH-USDT-SWAP"}}"#)

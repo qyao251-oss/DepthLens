@@ -47,7 +47,8 @@ impl AdapterHandles {
                     .map(|handle| out.bybit = Some(handle)),
                 Venue::Hyperliquid => hyperliquid::HyperliquidHandle::new(client.clone(), proxy)
                     .map(|handle| out.hyperliquid = Some(handle)),
-                Venue::Okex => okex::OkexHandle::new(client.clone(), proxy)
+                Venue::Okex => okex::OkxTransport::configure(Some(client), proxy)
+                    .and_then(|(client, transport)| okex::OkexHandle::new(client, transport))
                     .map(|handle| out.okex = Some(handle)),
                 Venue::Mexc => mexc::MexcHandle::new(client.clone(), proxy)
                     .map(|handle| out.mexc = Some(handle)),
@@ -59,6 +60,23 @@ impl AdapterHandles {
         }
 
         out
+    }
+
+    /// Isolated public diagnostics use the same OKX settings as the desktop.
+    pub fn okx_public() -> Result<(Self, reqwest::Client), AdapterError> {
+        let (client, transport) = okex::OkxTransport::configure(None, None)?;
+        let mut handles = Self::spawn_venues(&client, [], None);
+        handles.okex = Some(okex::OkexHandle::new(client.clone(), transport)?);
+        Ok((handles, client))
+    }
+
+    /// Test the configured socket route even if REST metadata is unavailable.
+    pub async fn check_okx_transport(&self) -> Result<(), AdapterError> {
+        self.okex
+            .as_ref()
+            .ok_or_else(|| Self::missing_venue_error(Venue::Okex))?
+            .check_transport()
+            .await
     }
 
     fn missing_venue_stream(
