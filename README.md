@@ -4,7 +4,7 @@
 
 A Windows x64 workstation for inspecting public order flow. This is an independent derivative of [Flowdepth at af06eb9](https://github.com/Niketion/flowdepth/tree/af06eb90944d9e5ea94ff8b2f158d439dc901db7), which builds on [Flowsurface](https://github.com/flowsurface-rs/flowsurface).
 
-**Windows test build · US live verification pending.** The desktop and offline chart check have run on Windows. The test environment could not reach the OKX US public feeds. No mainland China feed is configured. See [release notes](RELEASE_NOTES.md) for the changes and outstanding tests.
+**Windows test build.** The Rust adapter received live OKX US spot data for BTC, ETH and SOL on Linux. This included a two-minute ETH sample and a forced BTC reconnect. Windows live rendering still needs a native check. No mainland China feed is configured. See the [test results and limitations](RELEASE_NOTES.md).
 
 ![Native Windows offline check with a synthetic TEST-USD order book, execution bubbles and four footprint bars](docs/depthlens-offline.png)
 
@@ -23,17 +23,18 @@ Flowdepth already provides the heatmap, adaptive execution bubbles, footprint, c
 
 ## Run on Windows
 
-Extract the whole test package. Keep the executable, assets and launchers together.
+Extract the whole test package. Keep the executable, assets and launchers together. Open **Start-US.cmd** to choose a spot pair. Select **1** for charts, **2** for a short check or **3** for a two-minute continuity test. The diagnostics use public market data and never place orders.
 
 | Launcher | Purpose |
 | --- | --- |
+| `Start-US.cmd` | Select BTC-USDT, ETH-USDT, SOL-USDT or another supported OKX US spot pair. |
 | `Charts-Offline.cmd` | Inspect the synthetic chart sample without a connection. |
 | `Check-OKX-US.cmd` | Test US public ETH-USDT spot metadata, REST history, depth, trades and candles. Inspect `%LOCALAPPDATA%\DepthLensDesktop-US\okx-check.log`. |
 | `Charts-US.cmd` | Watch live chart diagnostics. Wait for all three streams to align and check the numbers against the public feed. |
 | `Run-US.cmd` | Open the full desktop with a US OKX profile. Other venue integrations are still present. |
 | `Run-Windows.cmd` and `Check-OKX.cmd` | Open the default desktop or its separate global diagnostic where authorized. |
 
-Use only data sources available and authorized in your location. The OKX profile stays fixed for the process. The diagnostics require no account, API key or order permission.
+For an authorized managed network, see [OKX connection settings](DEPTHLENS.md#okx-connection-settings). Use only data sources available and authorized in your location. The OKX profile stays fixed for the process. The diagnostics require no account, API key or order permission.
 
 ## Build from source
 

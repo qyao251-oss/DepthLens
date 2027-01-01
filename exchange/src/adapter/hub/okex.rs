@@ -9,6 +9,8 @@ use crate::{
 use super::{AdapterError, HttpHub, RequestPort};
 use std::time::Duration;
 
+mod network;
+pub(in crate::adapter) use network::OkxTransport;
 mod quality;
 pub use quality::OkxSample;
 pub mod fetch;
@@ -46,6 +48,55 @@ pub fn okx_endpoints() -> OkxEndpoints {
     static ENDPOINTS: std::sync::OnceLock<OkxEndpoints> = std::sync::OnceLock::new();
     *ENDPOINTS
         .get_or_init(|| endpoints_for(std::env::var("DEPTHLENS_OKX_US").as_deref() == Ok("1")))
+}
+
+impl OkxEndpoints {
+    /// The isolated chart check and command-line diagnostic share one selection.
+    /// Never use unchecked input to construct a fixed-size ticker or a request URL.
+    pub fn diagnostic_symbol(self) -> Result<String, &'static str> {
+        if self.region == "US"
+            && let Some(input) = std::env::var_os("DEPTHLENS_OKX_SPOT")
+        {
+            return us_spot_symbol(input.to_str().ok_or("Invalid US spot pair")?);
+        }
+        Ok(self.sample.to_owned())
+    }
+}
+
+fn us_spot_symbol(input: &str) -> Result<String, &'static str> {
+    let symbol = input.trim().to_ascii_uppercase();
+    if symbol.len() <= crate::Ticker::MAX_LEN as usize
+        && let Some((base, quote)) = symbol.split_once('-')
+        && !base.is_empty()
+        && base.bytes().all(|c| c.is_ascii_alphanumeric())
+        && matches!(quote, "USDT" | "USDC" | "USD")
+    {
+        return Ok(symbol);
+    }
+    Err("Expected a US spot pair such as BTC-USDT, ETH-USDT or SOL-USDT")
+}
+
+#[test]
+fn spot_selection_normalizes_symbols_without_accepting_paths_or_derivatives() {
+    for s in ["eth-usdt", " ETH-USDT ", "Eth-Usdt"] {
+        assert_eq!(us_spot_symbol(s), Ok("ETH-USDT".into()));
+    }
+    for s in ["BTC-USD", "SOL-USDC", "1INCH-USDT"] {
+        assert_eq!(us_spot_symbol(s).unwrap(), s);
+    }
+    for s in [
+        "",
+        "-USD",
+        "ABC",
+        "BTC-USDT-SWAP",
+        "../BTC-USD",
+        "ETH-USDT&x=1",
+        "1234567890123456789012345-USDT",
+        "BTC|USD",
+        "BTC-EUR",
+    ] {
+        assert!(us_spot_symbol(s).is_err());
+    }
 }
 
 #[test]
@@ -128,21 +179,25 @@ type OkexCommand = super::FetchCommand<Vec<MarketKind>>;
 #[derive(Clone)]
 pub struct OkexHandle {
     request_port: RequestPort<OkexCommand>,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 }
 
 impl OkexHandle {
-    pub fn new(
+    pub(in crate::adapter) fn new(
         client: reqwest::Client,
-        proxy_cfg: Option<&crate::proxy::Proxy>,
+        transport: OkxTransport,
     ) -> Result<Self, AdapterError> {
         let worker = Worker::new(client)?;
         let request_port = super::spawn_fetch_worker(worker);
 
         Ok(Self {
             request_port,
-            proxy_cfg: proxy_cfg.cloned(),
+            transport,
         })
+    }
+
+    pub(in crate::adapter) async fn check_transport(&self) -> Result<(), AdapterError> {
+        self.transport.check_tls().await
     }
 
     pub async fn fetch_ticker_metadata(
@@ -209,7 +264,7 @@ impl OkexHandle {
         depth_aggr: StreamTicksize,
         push_freq: PushFrequency,
     ) -> impl futures::Stream<Item = Event> {
-        stream::connect_depth_stream(ticker_info, depth_aggr, push_freq, self.proxy_cfg)
+        stream::connect_depth_stream(ticker_info, depth_aggr, push_freq, self.transport)
     }
 
     pub fn connect_trade_stream(
@@ -217,7 +272,7 @@ impl OkexHandle {
         streams: Vec<TickerInfo>,
         market_type: MarketKind,
     ) -> impl futures::Stream<Item = Event> {
-        stream::connect_trade_stream(streams, market_type, self.proxy_cfg)
+        stream::connect_trade_stream(streams, market_type, self.transport)
     }
 
     pub fn connect_kline_stream(
@@ -225,7 +280,7 @@ impl OkexHandle {
         streams: Vec<(TickerInfo, Timeframe)>,
         market_type: MarketKind,
     ) -> impl futures::Stream<Item = Event> {
-        stream::connect_kline_stream(streams, market_type, self.proxy_cfg)
+        stream::connect_kline_stream(streams, market_type, self.transport)
     }
 }
 

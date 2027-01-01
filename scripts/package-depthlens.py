@@ -27,7 +27,7 @@ def main():
     name = f"DepthLens-Windows-x64-{commit[:12]}"
     out = release / (name + ".zip")
     launchers = [
-        "Run-US.cmd", "Run-Windows.cmd", "Check-OKX.cmd", "Check-OKX-US.cmd",
+        "Start-US.cmd", "Run-US.cmd", "Run-Windows.cmd", "Check-OKX.cmd", "Check-OKX-US.cmd",
         "Charts-Offline.cmd", "Charts-US.cmd",
     ]
     docs = [

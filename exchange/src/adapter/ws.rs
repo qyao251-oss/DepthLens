@@ -843,6 +843,15 @@ impl WsTransport {
         url: &str,
         proxy_cfg: Option<&Proxy>,
     ) -> Result<Self, AdapterError> {
+        Self::establish_with_tls(domain, url, proxy_cfg, &TLS_CONNECTOR).await
+    }
+
+    pub(super) async fn establish_with_tls(
+        domain: &str,
+        url: &str,
+        proxy_cfg: Option<&Proxy>,
+        connector: &TlsConnector,
+    ) -> Result<Self, AdapterError> {
         let parsed = Url::parse(url).map_err(|e| AdapterError::InvalidRequest(e.to_string()))?;
 
         let url_host = parsed.host_str().ok_or_else(|| {
@@ -859,13 +868,14 @@ impl WsTransport {
             AdapterError::InvalidRequest("Missing port for websocket URL".to_string())
         })?;
 
-        let tcp_stream = ProxyStream::connect_tcp(domain, target_port, proxy_cfg).await?;
+        let tcp_stream =
+            ProxyStream::connect_tcp_with_tls(domain, target_port, proxy_cfg, connector).await?;
 
         match parsed.scheme() {
             "wss" => {
                 let tls_stream = tokio::time::timeout(
                     TLS_HANDSHAKE_TIMEOUT,
-                    Self::upgrade_to_tls(tcp_stream, domain),
+                    Self::upgrade_to_tls(tcp_stream, domain, connector),
                 )
                 .await
                 .map_err(|_| {
@@ -895,14 +905,15 @@ impl WsTransport {
         }
     }
 
-    async fn upgrade_to_tls(
+    pub(super) async fn upgrade_to_tls(
         stream: ProxyStream,
         domain: &str,
+        connector: &TlsConnector,
     ) -> Result<Box<tokio_rustls::client::TlsStream<ProxyStream>>, AdapterError> {
         let server_name = ServerName::try_from(domain.to_owned())
             .map_err(|_| AdapterError::ParseError("invalid dnsname".to_string()))?;
 
-        let tls_stream = TLS_CONNECTOR
+        let tls_stream = connector
             .connect(server_name, stream)
             .await
             .map_err(|e| AdapterError::WebsocketError(e.to_string()))?;

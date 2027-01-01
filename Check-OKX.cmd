@@ -14,7 +14,12 @@ set "LOG=%LOCALAPPDATA%\DepthLensDesktop"
 if "%DEPTHLENS_OKX_US%"=="1" set "LOG=%LOCALAPPDATA%\DepthLensDesktop-US"
 if defined DEPTHLENS_TEST_DATA set "LOG=%DEPTHLENS_TEST_DATA%"
 if not exist "%LOG%\" mkdir "%LOG%" || exit /b 1
-"%PROBE%" > "%LOG%\okx-check.log" 2>&1
+set "MODE="
+if /i "%~1"=="--soak" (
+  set "MODE=--soak"
+  echo Checking 120 seconds of continuous data. Allow up to four minutes.
+)
+"%PROBE%" %MODE% > "%LOG%\okx-check.log" 2>&1
 set "RESULT=%ERRORLEVEL%"
 type "%LOG%\okx-check.log"
 echo Log saved to "%LOG%\okx-check.log"

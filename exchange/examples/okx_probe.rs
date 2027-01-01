@@ -8,45 +8,10 @@ use flowsurface_exchange::{
 use futures::StreamExt;
 use serde_json::Value;
 use std::{collections::BTreeMap, process::ExitCode, time::Duration};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 fn stamp() -> String {
     chrono::Utc::now().to_rfc3339()
-}
-
-// This check stays independent of REST metadata. A successful TLS handshake
-// alone does not certify that any market subscription was accepted.
-async fn socket_tls() -> Result<(), String> {
-    use tokio_rustls::{
-        TlsConnector,
-        rustls::{ClientConfig, RootCertStore},
-    };
-    let host = okx_endpoints().ws;
-    let tcp = timeout(
-        Duration::from_secs(8),
-        tokio::net::TcpStream::connect((host, 443)),
-    )
-    .await
-    .map_err(|_| "TCP timeout")?
-    .map_err(|e| format!("TCP {e}"))?;
-    println!("{} {host} TCP connected", stamp());
-    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let tls = TlsConnector::from(std::sync::Arc::new(config));
-    timeout(
-        Duration::from_secs(8),
-        tls.connect(host.try_into().map_err(|_| "invalid hostname")?, tcp),
-    )
-    .await
-    .map_err(|_| "TLS handshake timeout")?
-    .map_err(|e| format!("TLS {e}"))?;
-    println!(
-        "{} {host} TLS verified, subscription not yet checked",
-        stamp()
-    );
-    Ok(())
 }
 
 async fn check_rest(client: &reqwest::Client, path: &str) -> Result<(), String> {
@@ -106,7 +71,59 @@ fn report(label: &str, result: Result<(), String>) -> bool {
     }
 }
 
-async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), String> {
+const SOAK: Duration = Duration::from_secs(120);
+
+/// In extended mode count contiguous exchange time and elapsed wall time.
+/// Reject a silent book or a missing minute even if the feed later catches up.
+#[derive(Default)]
+struct Soak {
+    first: Option<(Instant, u64)>,
+    last_book: Option<(Instant, u64)>,
+    last_minute: Option<u64>,
+    aligned_minutes: u32,
+    max_gap_ms: u64,
+}
+
+impl Soak {
+    fn book(&mut self, now: Instant, ts: u64) -> Result<(), String> {
+        if let Some((at, prev)) = self.last_book {
+            if ts < prev || ts - prev > 10_000 || now.duration_since(at) > Duration::from_secs(10) {
+                return Err(format!("book continuity lost: prev={prev} ts={ts}"));
+            }
+            if ts == prev {
+                return Ok(());
+            }
+            self.max_gap_ms = self.max_gap_ms.max(ts - prev);
+        }
+        self.last_book = Some((now, ts));
+        Ok(())
+    }
+
+    fn aligned(&mut self, now: Instant, book: u64, minute: u64) -> Result<bool, String> {
+        let (start, first) = *self.first.get_or_insert((now, book));
+        if let Some(last) = self.last_minute
+            && minute != last
+            && minute != last + 60_000
+        {
+            return Err(format!(
+                "missing aligned minute: last={last} current={minute}"
+            ));
+        }
+        if self.last_minute != Some(minute) {
+            self.aligned_minutes += 1;
+            self.last_minute = Some(minute);
+            println!(
+                "{} aligned minute={minute} count={}",
+                stamp(),
+                self.aligned_minutes
+            );
+        }
+        Ok(now.duration_since(start) >= SOAK
+            && Duration::from_millis(book.saturating_sub(first)) >= SOAK)
+    }
+}
+
+async fn inspect(handles: &AdapterHandles, info: TickerInfo, extended: bool) -> Result<(), String> {
     let venue = info.exchange();
     let freq = PushFrequency::ServerDefault;
     let mut depth = handles.depth_stream(&StreamConfig::new(info, venue, None, freq));
@@ -124,6 +141,8 @@ async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), Strin
     let mut trade_count = 0;
     let mut candle_seen = false;
     let mut footprint = BTreeMap::new();
+    let mut soak = Soak::default();
+    let mut bar_updates = 0;
     let deadline = tokio::time::sleep(Duration::from_secs(35));
     tokio::pin!(deadline);
     loop {
@@ -143,6 +162,11 @@ async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), Strin
                 println!("{} {channel} subscription ready", stamp());
             }
             Event::Disconnected(_, why) => {
+                if extended {
+                    return Err(format!(
+                        "soak interrupted: {channel} disconnected after {frames} book frames: {why}"
+                    ));
+                }
                 retries += 1;
                 println!("{} {channel} disconnected: {why}, retry {retries}", stamp());
                 ready[match channel {
@@ -153,6 +177,7 @@ async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), Strin
                 frames = 0;
                 sample = OkxSample::default();
                 candle_seen = false;
+                bar_updates = 0;
                 trade_count = 0;
                 footprint.clear();
             }
@@ -171,6 +196,9 @@ async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), Strin
                         book.bids.len(),
                         book.asks.len()
                     );
+                }
+                if extended {
+                    soak.book(Instant::now(), ts)?;
                 }
                 frames += 1;
                 sample.observe_book(ts);
@@ -195,14 +223,33 @@ async fn inspect(handles: &AdapterHandles, info: TickerInfo) -> Result<(), Strin
                 }
                 sample.observe_candle(bar.time.as_u64());
                 candle_seen = true;
+                bar_updates += 1;
             }
             _ => {}
         }
         if ready.iter().all(|r| *r)
             && let Some((d, t, c)) = sample.aligned(UnixMs::now().as_u64())
         {
+            if extended {
+                let now = Instant::now();
+                if soak.first.is_none() {
+                    deadline
+                        .as_mut()
+                        .reset(now + SOAK + Duration::from_secs(35));
+                }
+                if !soak.aligned(now, d, c)? {
+                    continue;
+                }
+                println!(
+                    "{} soak_seconds={} aligned_minutes={} max_exchange_book_gap_ms={}",
+                    stamp(),
+                    SOAK.as_secs(),
+                    soak.aligned_minutes,
+                    soak.max_gap_ms
+                );
+            }
             println!(
-                "{} books={frames} trades={trade_count} retries={retries} last_depth_ts={d} last_trade_ts={t} candle_ts={c}",
+                "{} books={frames} trades={trade_count} candle_updates={bar_updates} retries={retries} last_depth_ts={d} last_trade_ts={t} candle_ts={c}",
                 stamp()
             );
             println!("Partial sample from public trades, in base units. No historical backfill.");
@@ -228,10 +275,35 @@ async fn main() -> ExitCode {
         endpoints.rest,
         endpoints.ws
     );
-    let symbol = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| endpoints.sample.into())
-        .to_uppercase();
+    let mut extended = false;
+    let mut instrument = None;
+    for arg in std::env::args().skip(1) {
+        if arg == "--soak" && !extended {
+            extended = true;
+        } else if !arg.starts_with('-') && instrument.is_none() {
+            instrument = Some(arg);
+        } else {
+            eprintln!("Usage: okx_probe [INSTRUMENT] [--soak]");
+            return ExitCode::FAILURE;
+        }
+    }
+    if extended {
+        println!(
+            "{} Extended check: {} seconds after first alignment",
+            stamp(),
+            SOAK.as_secs()
+        );
+    }
+    let symbol = match instrument {
+        Some(value) => value.to_ascii_uppercase(),
+        None => match endpoints.diagnostic_symbol() {
+            Ok(symbol) => symbol,
+            Err(reason) => {
+                eprintln!("{reason}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
     if symbol.len() > 28
         || symbol.is_empty()
         || !symbol
@@ -259,16 +331,29 @@ async fn main() -> ExitCode {
     }
     let ticker = Ticker::new(&symbol, exchange);
     set_preferred_currency(SizeUnit::Base);
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(12))
-        .build()
-        .expect("HTTP client");
-    let handles = AdapterHandles::spawn_venues(&client, [Venue::Okex], None);
+    let (handles, client) = match AdapterHandles::okx_public() {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("{} FAIL network configuration | {e}", stamp());
+            return ExitCode::FAILURE;
+        }
+    };
+    println!(
+        "{} OKX network: explicit proxy={} extra trust bundle={}",
+        stamp(),
+        std::env::var_os("DEPTHLENS_OKX_PROXY").is_some(),
+        std::env::var_os("DEPTHLENS_OKX_CA_PEM").is_some()
+    );
     let book = format!("books?instId={symbol}&sz=5");
     let hist = format!("history-candles?instId={symbol}&bar=1m&limit=3");
     let markets = [ticker.market_type()];
     let (transport, snapshot, history, meta) = tokio::join!(
-        socket_tls(),
+        async {
+            handles
+                .check_okx_transport()
+                .await
+                .map_err(|e| e.to_string())
+        },
         check_rest(&client, &book),
         check_rest(&client, &hist),
         timeout(
@@ -276,6 +361,13 @@ async fn main() -> ExitCode {
             handles.fetch_ticker_metadata(Venue::Okex, &markets)
         )
     );
+    if transport.is_ok() {
+        println!(
+            "{} {} TCP + TLS verified, subscriptions pending",
+            stamp(),
+            endpoints.ws
+        );
+    }
     let mut ok = report("WebSocket transport", transport);
     ok &= report("HTTP snapshot", snapshot);
     ok &= report("HTTP 1m history", history);
@@ -315,7 +407,10 @@ async fn main() -> ExitCode {
                     Ok(())
                 });
             ok &= report("desktop history", result);
-            ok &= report("live subscriptions", inspect(&handles, info).await);
+            ok &= report(
+                "live subscriptions",
+                inspect(&handles, info, extended).await,
+            );
         }
         Err(err) => {
             println!(
@@ -331,5 +426,41 @@ async fn main() -> ExitCode {
     } else {
         println!("{} INCOMPLETE. No simulated data used.", stamp());
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_sample_requires_elapsed_and_exchange_time() {
+        let mut s = Soak::default();
+        let now = Instant::now();
+        assert!(!s.aligned(now, 61_000, 60_000).unwrap());
+        assert!(
+            !s.aligned(now + Duration::from_secs(60), 121_000, 120_000)
+                .unwrap()
+        );
+        assert!(
+            !s.aligned(now + Duration::from_secs(119), 181_000, 180_000)
+                .unwrap()
+        );
+        assert!(!s.aligned(now + SOAK, 180_999, 180_000).unwrap());
+        assert!(s.aligned(now + SOAK, 181_000, 180_000).unwrap());
+        assert_eq!(s.aligned_minutes, 3);
+    }
+
+    #[test]
+    fn soak_rejects_a_missing_minute_or_stalled_book() {
+        let mut s = Soak::default();
+        let now = Instant::now();
+        s.aligned(now, 61_000, 60_000).unwrap();
+        assert!(s.aligned(now + SOAK, 181_000, 180_000).is_err());
+        s.book(now, 61_000).unwrap();
+        s.book(now + Duration::from_secs(9), 61_000).unwrap();
+        assert!(s.book(now + Duration::from_secs(11), 61_001).is_err());
+        assert!(s.book(now, 60_000).is_err());
+        assert!(s.book(now, 71_001).is_err());
     }
 }

@@ -9,7 +9,7 @@ use crate::{
     unit::qty::{QtyNormalization, SizeUnit, volume_size_unit},
 };
 
-use super::{okx_endpoints, raw_qty_unit_from_market_type, timeframe_to_okx_bar};
+use super::{OkxTransport, okx_endpoints, raw_qty_unit_from_market_type, timeframe_to_okx_bar};
 use fastwebsockets::Frame;
 use futures::Stream;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -172,14 +172,15 @@ impl Subscription {
 async fn connect_and_subscribe(
     streams: &Value,
     topic: &str,
-    proxy_cfg: Option<&crate::proxy::Proxy>,
+    transport: &OkxTransport,
 ) -> Result<WsTransport, String> {
     let domain = okx_endpoints().ws;
     let url = format!("wss://{domain}/ws/v5/{topic}");
 
-    let mut websocket = WsTransport::establish(domain, &url, proxy_cfg)
-        .await
-        .map_err(|err| format!("Failed to connect: {err}"))?;
+    let mut websocket =
+        WsTransport::establish_with_tls(domain, &url, transport.proxy.as_ref(), &transport.tls)
+            .await
+            .map_err(|err| format!("Failed to connect: {err}"))?;
 
     tokio::time::timeout(
         ACK_TIMEOUT,
@@ -222,7 +223,7 @@ struct TradeAdapter {
     symbol_to_ticker: FxHashMap<String, Ticker>,
     buffer: TradeBuffer,
     subscription: Subscription,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 }
 
 impl TradeAdapter {
@@ -277,12 +278,7 @@ impl WsAdapter for TradeAdapter {
     }
 
     async fn connect(&mut self) -> Result<WsTransport, String> {
-        connect_and_subscribe(
-            &self.subscription.message,
-            "public",
-            self.proxy_cfg.as_ref(),
-        )
-        .await
+        connect_and_subscribe(&self.subscription.message, "public", &self.transport).await
     }
 
     fn is_ready(&self) -> bool {
@@ -315,10 +311,10 @@ impl WsAdapter for TradeAdapter {
     }
 }
 
-pub fn connect_trade_stream(
+pub(super) fn connect_trade_stream(
     streams: Vec<TickerInfo>,
     market_type: MarketKind,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 ) -> impl Stream<Item = Event> {
     let stream_scope: Arc<[StreamKind]> = Arc::from(
         streams
@@ -330,13 +326,13 @@ pub fn connect_trade_stream(
             .into_boxed_slice(),
     );
 
-    WsSession::new(stream_scope).run(trade_adapter(&streams, market_type, proxy_cfg))
+    WsSession::new(stream_scope).run(trade_adapter(&streams, market_type, transport))
 }
 
 fn trade_adapter(
     streams: &[TickerInfo],
     market_type: MarketKind,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 ) -> TradeAdapter {
     let args = streams
         .iter()
@@ -385,7 +381,7 @@ fn trade_adapter(
         symbol_to_ticker,
         buffer: TradeBuffer::new(ticker_info_map),
         subscription: Subscription::new(subscribe_message),
-        proxy_cfg,
+        transport,
     }
 }
 
@@ -396,7 +392,7 @@ struct DepthAdapter {
     orderbook: LocalDepthCache,
     last_book: Option<Instant>,
     subscription: Subscription,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 }
 
 impl WsAdapter for DepthAdapter {
@@ -405,12 +401,7 @@ impl WsAdapter for DepthAdapter {
     }
 
     async fn connect(&mut self) -> Result<WsTransport, String> {
-        connect_and_subscribe(
-            &self.subscription.message,
-            "public",
-            self.proxy_cfg.as_ref(),
-        )
-        .await
+        connect_and_subscribe(&self.subscription.message, "public", &self.transport).await
     }
 
     fn is_ready(&self) -> bool {
@@ -537,13 +528,13 @@ impl DepthAdapter {
     }
 }
 
-pub fn connect_depth_stream(
+pub(super) fn connect_depth_stream(
     ticker_info: TickerInfo,
     depth_aggr: StreamTicksize,
     push_freq: PushFrequency,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 ) -> impl Stream<Item = Event> {
-    let adapter = depth_adapter(ticker_info, depth_aggr, push_freq, proxy_cfg);
+    let adapter = depth_adapter(ticker_info, depth_aggr, push_freq, transport);
     let stream_scope = Arc::from(vec![adapter.stream].into_boxed_slice());
     WsSession::new(stream_scope).run(adapter)
 }
@@ -552,7 +543,7 @@ fn depth_adapter(
     ticker_info: TickerInfo,
     depth_aggr: StreamTicksize,
     push_freq: PushFrequency,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 ) -> DepthAdapter {
     let stream = StreamKind::Depth {
         ticker_info,
@@ -585,13 +576,13 @@ fn depth_adapter(
         orderbook: LocalDepthCache::default(),
         last_book: None,
         subscription: Subscription::new(subscribe_message),
-        proxy_cfg,
+        transport,
     }
 }
 
 struct KlineAdapter {
     subscription: Subscription,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
     lookup: Arc<HashMap<(String, String), (TickerInfo, Timeframe)>>,
     size_in_quote_ccy: bool,
     market_type: MarketKind,
@@ -603,12 +594,7 @@ impl WsAdapter for KlineAdapter {
     }
 
     async fn connect(&mut self) -> Result<WsTransport, String> {
-        connect_and_subscribe(
-            &self.subscription.message,
-            "business",
-            self.proxy_cfg.as_ref(),
-        )
-        .await
+        connect_and_subscribe(&self.subscription.message, "business", &self.transport).await
     }
 
     fn is_ready(&self) -> bool {
@@ -667,10 +653,10 @@ impl WsAdapter for KlineAdapter {
     }
 }
 
-pub fn connect_kline_stream(
+pub(super) fn connect_kline_stream(
     streams: Vec<(TickerInfo, Timeframe)>,
     market_type: MarketKind,
-    proxy_cfg: Option<crate::proxy::Proxy>,
+    transport: OkxTransport,
 ) -> impl Stream<Item = Event> {
     let stream_scope: Arc<[StreamKind]> = Arc::from(
         streams
@@ -709,7 +695,7 @@ pub fn connect_kline_stream(
 
     let adapter = KlineAdapter {
         subscription: Subscription::new(subscribe_message),
-        proxy_cfg,
+        transport,
         lookup,
         size_in_quote_ccy,
         market_type,
