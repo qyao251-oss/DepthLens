@@ -1339,7 +1339,8 @@ impl Flowsurface {
                                         dashboard.block_streams(
                                             main_window.id,
                                             pane_id,
-                                            format!("Metadata not available: {err}"),
+                                            "请查看顶部「数据状态」，确认该交易所和交易对可用。"
+                                                .to_owned(),
                                         );
                                     }
                                     Task::none()
@@ -2240,7 +2241,7 @@ impl Flowsurface {
             if loading {
                 format!("{venues} 暂时无法加载标的，其他交易所仍在连接。")
             } else {
-                format!("{venues} 暂时无法加载标的，请检查网络后重试。")
+                format!("{venues} 标的加载失败。请在「数据状态」查看原因和重试进度。")
             }
         } else if loading {
             let (done, total) = self.sidebar.metadata_loading_progress();

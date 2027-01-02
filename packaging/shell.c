@@ -8,8 +8,8 @@
 #include <wchar.h>
 
 int prompt(void) {
-    return MessageBoxW(NULL,L"安装 DepthLens 完整工作台并在桌面创建快捷方式？\n\n仅安装到当前用户的本地应用目录。完成后将启动工作台，读取公开行情。离线演示单独标注为模拟数据。行情可用性取决于所在地和服务授权。\n\n无需管理员权限，软件包含 GPL 许可和对应源码。",
-        L"DepthLens   ·   Windows x64   ·   RC1", MB_OKCANCEL|MB_SETFOREGROUND|MB_ICONINFORMATION)==IDOK;
+    return MessageBoxW(NULL,L"安装 DepthLens 完整工作台 RC2并在桌面创建快捷方式？\n\n仅安装到当前用户的本地应用目录。完成后将启动工作台，读取公开行情。离线演示单独标注为模拟数据。行情可用性取决于所在地和服务授权。\n\n无需管理员权限，软件包含 GPL 许可和对应源码。",
+        L"DepthLens   ·   Windows x64   ·   RC2", MB_OKCANCEL|MB_SETFOREGROUND|MB_ICONINFORMATION)==IDOK;
 }
 void notice(const WCHAR* text) {
     MessageBoxW(NULL,text,L"DepthLens   ·   安装提示",MB_OK|MB_ICONWARNING|MB_SETFOREGROUND);
@@ -22,8 +22,8 @@ int shortcut(const WCHAR* exe,const WCHAR* dir) {
     IPersistFile *file=NULL;
     int ok=0;
     for(int i=1;i<=50;i++){
-        int n=i==1?_snwprintf(path,MAX_PATH,L"%ls\\DepthLens 完整工作台.lnk",desktop)
-                  :_snwprintf(path,MAX_PATH,L"%ls\\DepthLens 完整工作台 (%d).lnk",desktop,i);
+        int n=i==1?_snwprintf(path,MAX_PATH,L"%ls\\DepthLens 完整工作台 RC2.lnk",desktop)
+                  :_snwprintf(path,MAX_PATH,L"%ls\\DepthLens 完整工作台 RC2 (%d).lnk",desktop,i);
         if(n<0||n>=MAX_PATH)break;
         if(FAILED(CoCreateInstance(&CLSID_ShellLink,NULL,CLSCTX_INPROC_SERVER,&IID_IShellLinkW,(void**)&link)))break;
         if(FAILED(IShellLinkW_QueryInterface(link,&IID_IPersistFile,(void**)&file))){IShellLinkW_Release(link);break;}

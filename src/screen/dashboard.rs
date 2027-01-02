@@ -1,5 +1,6 @@
 pub mod pane;
 pub mod panel;
+mod recorded;
 pub mod sidebar;
 pub mod tickers_table;
 

@@ -123,6 +123,7 @@ pub struct TickersTable {
     scroll_offset: AbsoluteOffset,
     pub is_shown: bool,
     unavailable_exchanges: FxHashSet<Venue>,
+    recovery: FxHashMap<Venue, (Instant, u8, &'static str)>,
     selected_exchanges: FxHashSet<Venue>,
     selected_markets: FxHashSet<MarketKind>,
     search_query: String,
@@ -168,6 +169,7 @@ impl TickersTable {
                 scroll_offset: AbsoluteOffset::default(),
                 is_shown: false,
                 unavailable_exchanges: FxHashSet::default(),
+                recovery: FxHashMap::default(),
                 selected_exchanges: settings.selected_exchanges.iter().cloned().collect(),
                 selected_markets: settings.selected_markets.iter().cloned().collect(),
                 show_favorites: settings.show_favorites,
@@ -250,6 +252,15 @@ impl TickersTable {
                 self.metadata_fetch_state
                     .tick_loading_phase(self.metadata.any_in_flight());
                 self.stats_fetch_state.tick_loading_phase();
+                let now = Instant::now();
+                for (&venue, &(due, _, _)) in &self.recovery {
+                    if now >= due
+                        && self.selected_exchanges.contains(&venue)
+                        && self.metadata.begin_fetch(venue)
+                    {
+                        return Some(Action::Fetch(fetch_metadata_task(&self.handles, venue)));
+                    }
+                }
 
                 if !self.stats_fetch_state.debounce_is_ready(Instant::now()) {
                     return None;
@@ -327,6 +338,31 @@ impl TickersTable {
             }
             Message::UpdateMetadata(venue, info, source) => {
                 self.metadata.ingest(venue, &info, source);
+                match source {
+                    MetadataSource::Fresh => {
+                        self.recovery.remove(&venue);
+                    }
+                    MetadataSource::Partial
+                        if venue == Venue::Okex
+                            && !info.contains_key(&Ticker::new("BTC-USDT", Exchange::OkexSpot)) =>
+                    {
+                        self.schedule_retry(venue, "现货未加载")
+                    }
+                    MetadataSource::Partial
+                        if venue == Venue::Okex
+                            && info
+                                .keys()
+                                .filter(|t| t.exchange == Exchange::OkexSpot)
+                                .count()
+                                == 1 =>
+                    {
+                        self.schedule_retry(venue, "现货列表不完整");
+                    }
+                    MetadataSource::Partial => {
+                        self.recovery.remove(&venue);
+                    }
+                    _ => {}
+                }
                 if venue == Venue::Hyperliquid {
                     self.ticker_rows.retain(|row| {
                         row.exchange.venue() != venue
@@ -357,6 +393,21 @@ impl TickersTable {
                 }
             }
             Message::MetadataFetchFailed(venue, err) => {
+                let detail = err.to_string();
+                if detail.contains("Request was rejected") {
+                    self.recovery.remove(&venue);
+                } else {
+                    let label = if detail.contains("timed out") {
+                        "请求超时"
+                    } else if detail.contains("Rate limited") {
+                        "请求限频"
+                    } else if detail.contains("Connection failed") {
+                        "连接失败"
+                    } else {
+                        "加载失败"
+                    };
+                    self.schedule_retry(venue, label);
+                }
                 self.metadata.complete_fetch(venue);
 
                 if self.metadata.usable_entries_for(venue).is_empty() {
@@ -389,6 +440,19 @@ impl TickersTable {
         Subscription::batch([stats_fetch, debounce_tick])
     }
 
+    fn schedule_retry(&mut self, venue: Venue, label: &'static str) {
+        let step = self.recovery.get(&venue).map_or(0, |r| r.1);
+        let delay = retry_seconds(step, label == "请求限频");
+        self.recovery.insert(
+            venue,
+            (
+                Instant::now() + Duration::from_secs(delay),
+                step.saturating_add(1),
+                label,
+            ),
+        );
+    }
+
     pub fn unavailable_selected_markets(&self) -> Vec<String> {
         Venue::ALL
             .iter()
@@ -413,8 +477,14 @@ impl TickersTable {
         if self.metadata.is_in_flight(venue) {
             return "加载中".into();
         }
+        if let Some((due, _, label)) = self.recovery.get(&venue) {
+            return format!(
+                "{label} · {} 秒后重试",
+                due.saturating_duration_since(Instant::now()).as_secs() + 1
+            );
+        }
         if self.unavailable_exchanges.contains(&venue) {
-            return "请求失败".into();
+            return "请求被拒绝，请检查服务权限".into();
         }
         let n = self
             .metadata
@@ -2029,4 +2099,14 @@ mod options_filter_tests {
             false
         ));
     }
+}
+
+fn retry_seconds(step: u8, limited: bool) -> u64 {
+    [8, 20, 45, 90, 180][step.min(4) as usize].max(if limited { 90 } else { 0 })
+}
+#[test]
+fn venue_backoff_is_bounded_and_respects_rate_limits() {
+    assert_eq!(retry_seconds(0, false), 8);
+    assert_eq!(retry_seconds(0, true), 90);
+    assert_eq!(retry_seconds(u8::MAX, false), 180);
 }

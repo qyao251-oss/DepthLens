@@ -1,6 +1,10 @@
 # Full desktop launcher candidate
+## Network recovery
 
-RC1 includes per-user setup, a linked order-flow layout, classic heatmap access, venue status and a separate synthetic demo. The Linux global ETH-USDT probe received depth, trades and candle updates via the test network proxy. This does not establish regional availability or Windows GUI behavior.
+RC2 retries unavailable catalogs with bounded backoff and can query BTC-USDT separately on transient OKX catalog failures. Public adapters honor simple static Windows loopback proxies without credentials or custom exclusions when no app proxy is configured. The original profile is retained. Blocked BTC-USDT panels can show labeled, static OKX public market snapshots from 2027-01-02 UTC+8. These are never used for live indicators or alerts. The depth profile is cumulative, not a historical heatmap.
+
+
+RC2 includes per-user setup, a linked order-flow layout, classic heatmap access, venue status and a separate synthetic demo. The Linux global ETH-USDT probe received depth, trades and candle updates via the test network proxy. This does not establish regional availability or Windows GUI behavior.
 
 - The default Windows entry opens the complete upstream desktop instead of the
   isolated US chart check. The first-run workspace contains linked heatmap,

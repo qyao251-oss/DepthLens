@@ -1088,8 +1088,7 @@ impl State {
         let uninitialized_base = |kind: ContentKind| -> Element<'a, Message> {
             match &self.streams {
                 ResolvedStream::Waiting { streams, .. } if !streams.is_empty() => {
-                    center(text("Waiting for metadata…").size(crate::style::text_size::TITLE))
-                        .into()
+                    center(text("正在获取交易对资料…").size(crate::style::text_size::TITLE)).into()
                 }
                 ResolvedStream::Ready(streams) if !streams.is_empty() => center(
                     text("Waiting for pane initialization...").size(crate::style::text_size::TITLE),
@@ -1098,6 +1097,9 @@ impl State {
                 ResolvedStream::Blocked {
                     streams, reason, ..
                 } => {
+                    if let Some(recorded) = super::recorded::view(kind, streams) {
+                        return recorded;
+                    }
                     let blocked_exchanges = streams
                         .iter()
                         .map(|s| s.exchange())
@@ -1106,7 +1108,7 @@ impl State {
                     center(
                         column![
                             text(format!(
-                                "Couldn't resolve streams for {}",
+                                "{} 暂未取得标的资料",
                                 blocked_exchanges
                                     .iter()
                                     .map(|v| v.to_string())

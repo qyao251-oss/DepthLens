@@ -1,5 +1,5 @@
 # DepthLens Desktop
-## Desktop RC1
+## Desktop RC2
 
 The unsigned per-user installer creates a desktop shortcut and starts the full workspace. See [Chinese setup instructions](QUICKSTART-CN.md). The toolbar adds a tool gallery, linked order-flow panels, metadata diagnostics and a separate synthetic demo.
 
@@ -53,7 +53,7 @@ Install the pinned Rust 1.95.0 toolchain and Windows C++ build tools or compatib
 
 Distributed under [GPL-3.0-or-later](LICENSE). See the [upstream credits and revision history](docs/PROVENANCE.md) for authors and the exact base revision. The [original Flowdepth README](README.flowdepth.md) describes the upstream project, including its own downloads and credits. DepthLens is maintained separately. AI assistance was used for development, testing and documentation. See the [dated changes](RELEASE_NOTES.md).
 
-### Cross-package RC1
+### Cross-package RC2
 
 On Linux with Rust, the Windows GNU target, MinGW-w64 and Python 3 installed,
 run from a clean commit using the default Cargo target directory.

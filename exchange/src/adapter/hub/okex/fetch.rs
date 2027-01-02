@@ -49,7 +49,15 @@ pub(super) async fn fetch_ticker_metadata(
 
     let mut results = Vec::new();
     if include_spot {
-        results.push(("spot", fetch_spot_metadata(hub).await));
+        let full = fetch_spot_metadata(hub, false).await;
+        let spot = match full {
+            Err(e) if can_retry_spot(&e) => {
+                log::warn!("OKX spot catalog unavailable. Requesting BTC-USDT separately.");
+                fetch_spot_metadata(hub, true).await
+            }
+            other => other,
+        };
+        results.push(("spot", spot));
     }
     if include_perps {
         results.push(("swap", fetch_swap_metadata(hub, markets).await));
@@ -58,24 +66,48 @@ pub(super) async fn fetch_ticker_metadata(
     merge_metadata_scopes(Venue::Okex, results)
 }
 
+fn can_retry_spot(error: &AdapterError) -> bool {
+    match error {
+        AdapterError::ParseError(reason) => !reason.starts_with("OKX request failed"),
+        AdapterError::FetchError(e) => matches!(
+            e.ui_message().split('.').next(),
+            Some("Request timed out" | "Invalid server response" | "Server error")
+        ),
+        _ => false,
+    }
+}
+
 async fn fetch_spot_metadata(
     hub: &mut HttpHub<OkexLimiter>,
+    single: bool,
 ) -> Result<super::super::TickerMetadata, AdapterError> {
     let base = okx_endpoints().rest;
-    let url = format!("{base}/public/instruments?instType=SPOT");
+    let suffix = if single { "&instId=BTC-USDT" } else { "" };
+    let url = format!("{base}/public/instruments?instType=SPOT{suffix}");
     let list = hub
         .get_json::<DataEnvelope<Value>>(&url, 1)
         .await?
         .into_data()?;
     let exchange = crate::Exchange::OkexSpot;
 
-    gather_metadata(
+    parse_spot_list(list, single, exchange)
+}
+
+fn parse_spot_list(
+    list: Vec<Value>,
+    single: bool,
+    exchange: crate::Exchange,
+) -> Result<super::super::TickerMetadata, AdapterError> {
+    let mut parsed = gather_metadata(
         Venue::Okex,
         "ticker_metadata (spot)",
         list,
         |item| -> Result<_, String> {
             let symbol = item["instId"].as_str().ok_or("Missing instId")?;
 
+            if single && symbol != "BTC-USDT" {
+                return Ok(None);
+            }
             if !instrument_is_live(&item)? {
                 return Ok(None);
             }
@@ -100,7 +132,24 @@ async fn fetch_spot_metadata(
                 Some(TickerInfo::new(ticker, min_ticksize, min_qty, None)),
             )))
         },
-    )
+    )?;
+    if single {
+        parsed.complete = false;
+    }
+    Ok(parsed)
+}
+
+#[test]
+fn single_instrument_recovery_preserves_partial_coverage() {
+    let btc = serde_json::json!({"instId":"BTC-USDT","state":"live","quoteCcy":"USDT","tickSz":"0.1","lotSz":"0.00000001"});
+    let mut eth = btc.clone();
+    eth["instId"] = "ETH-USDT".into();
+    let parsed = parse_spot_list(vec![eth, btc], true, crate::Exchange::OkexSpot).unwrap();
+    assert_eq!(parsed.entries.len(), 1);
+    assert!(!parsed.complete);
+    assert!(!can_retry_spot(&AdapterError::ParseError(
+        "OKX request failed: denied".into()
+    )));
 }
 
 async fn fetch_swap_metadata(

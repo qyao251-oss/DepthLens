@@ -1,3 +1,6 @@
+#[cfg(any(windows, test))]
+#[path = "windows_proxy.rs"]
+mod windows_proxy;
 use exchange::adapter::{AdapterError, FetchError, MarketKind};
 use exchange::unit::price::Price;
 use exchange::unit::qty::{QtyNormalization, RawQtyUnit, SizeUnit, volume_size_unit};
@@ -20,10 +23,20 @@ impl DataSources {
     /// create a market-data server client from the persisted configuration.
     pub fn new(network: &data::Network) -> Self {
         let proxy = network.proxy.as_ref();
-        let (exchange_http, server_http) = Self::build_http_clients(proxy);
+        #[cfg(windows)]
+        let inherited = if proxy.is_none() {
+            windows_proxy::configured()
+        } else {
+            None
+        };
+        #[cfg(windows)]
+        let public_proxy = proxy.or(inherited.as_ref());
+        #[cfg(not(windows))]
+        let public_proxy = proxy;
+        let (exchange_http, server_http) = Self::build_http_clients(public_proxy, proxy);
 
         let server = ServerClient::from_mode(&server_http, network);
-        let exchange = AdapterHandles::spawn_venues(&exchange_http, Venue::ALL, proxy);
+        let exchange = AdapterHandles::spawn_venues(&exchange_http, Venue::ALL, public_proxy);
 
         Self { exchange, server }
     }
@@ -41,11 +54,15 @@ impl DataSources {
     /// # Panics
     ///
     /// Panics if either `reqwest::Client::builder().build()` fails.
-    fn build_http_clients(proxy_cfg: Option<&Proxy>) -> (reqwest::Client, reqwest::Client) {
+    fn build_http_clients(
+        exchange_proxy: Option<&Proxy>,
+        proxy_cfg: Option<&Proxy>,
+    ) -> (reqwest::Client, reqwest::Client) {
         let mut exchange_builder = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
             .connect_timeout(std::time::Duration::from_secs(10));
-        exchange_builder = exchange::adapter::proxy::try_apply_proxy(exchange_builder, proxy_cfg);
+        exchange_builder =
+            exchange::adapter::proxy::try_apply_proxy(exchange_builder, exchange_proxy);
         let exchange_client = exchange_builder.build().unwrap_or_else(|e| {
             log::error!(
                 "Fatal: failed to build exchange HTTP client - TLS backend missing, \
