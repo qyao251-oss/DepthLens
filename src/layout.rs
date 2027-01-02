@@ -1,3 +1,6 @@
+mod depthlens_workspace;
+pub(crate) use depthlens_workspace::{default_workspace, order_flow};
+
 use crate::modal::layout_manager::LayoutManager;
 use crate::screen::dashboard::{Dashboard, pane};
 use data::{
@@ -91,7 +94,7 @@ impl Default for SavedState {
             layout_manager: LayoutManager::new(),
             main_window: None,
             scale_factor: data::ScaleFactor::default(),
-            timezone: UserTimezone::default(),
+            timezone: UserTimezone::Local,
             sidebar: data::Sidebar::default(),
             theme: data::Theme::default(),
             custom_theme: None,
@@ -760,7 +763,10 @@ pub fn load_saved_state() -> SavedStateLoadOutcome {
             }
         }
         data::StateLoadOutcome::MissingDefault(state) => {
-            SavedStateLoadOutcome::MissingDefault(saved_state_from_config(state))
+            // Only seed a new profile. Never replace an existing user's saved layout.
+            let mut state = saved_state_from_config(state);
+            state.layout_manager = LayoutManager::new();
+            SavedStateLoadOutcome::MissingDefault(state)
         }
     }
 }

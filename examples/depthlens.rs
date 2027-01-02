@@ -1,4 +1,5 @@
-//! Native Windows chart launcher. Double-clicking this entry point needs no shell.
+//! Native Windows launcher. The default entry opens the complete desktop, not a chart test.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 use std::{
     env,
     fs::{self, File},
@@ -41,11 +42,11 @@ fn profile() -> io::Result<PathBuf> {
     }
     env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
-        .map(|v| PathBuf::from(v).join("DepthLensDesktop-US"))
+        .map(|v| PathBuf::from(v).join("DepthLensDesktop-Complete"))
         .ok_or_else(|| io::Error::other("无法找到 LOCALAPPDATA，请检查 Windows 用户目录。"))
 }
 
-fn chart_command(root: &Path, data: &Path, options: &Options) -> io::Result<Command> {
+fn desktop_command(root: &Path, data: &Path, options: &Options) -> io::Result<Command> {
     let desktop = root.join("bin").join("flowsurface.exe");
     if !desktop.is_file() {
         return Err(io::Error::new(
@@ -55,13 +56,13 @@ fn chart_command(root: &Path, data: &Path, options: &Options) -> io::Result<Comm
     }
     let mut cmd = Command::new(desktop);
     cmd.current_dir(root)
-        .env("DEPTHLENS_OKX_US", "1")
-        .env("FLOWSURFACE_DATA_PATH", data)
-        .arg(if options.offline {
-            "--fixture-charts"
-        } else {
-            "--check-charts"
-        });
+        // The ordinary launcher uses the documented global public endpoints. Region-specific
+        // launchers remain available separately; never fail over between regions automatically.
+        .env_remove("DEPTHLENS_OKX_US")
+        .env("FLOWSURFACE_DATA_PATH", data);
+    if options.offline {
+        cmd.arg("--fixture-charts");
+    }
     if options.gl {
         cmd.env("WGPU_BACKEND", "gl");
     }
@@ -119,7 +120,10 @@ fn run(options: &Options, log: &mut Option<File>) -> io::Result<()> {
     let root = exe
         .parent()
         .ok_or_else(|| io::Error::other("无法定位程序目录。"))?;
-    let data = profile()?;
+    let mut data = profile()?;
+    if options.offline {
+        data.push("OfflinePreview");
+    }
     fs::create_dir_all(&data)?;
     let path = data.join("launch.log");
     *log = File::create(&path).ok();
@@ -132,7 +136,7 @@ fn run(options: &Options, log: &mut Option<File>) -> io::Result<()> {
     let mode = if options.offline {
         "离线模拟图表"
     } else {
-        "OKX US 公开现货图表"
+        "完整工作台 · 公开行情"
     };
     report(
         log,
@@ -147,7 +151,7 @@ fn run(options: &Options, log: &mut Option<File>) -> io::Result<()> {
             "缺少 bin\\okx_probe.exe，无法运行网络自检。请对外层 ZIP 选择“全部解压”。",
         );
     }
-    let mut cmd = chart_command(root, &data, options)?;
+    let mut cmd = desktop_command(root, &data, options)?;
     let mut child = cmd.spawn().map_err(|err| {
         io::Error::new(
             err.kind(),
@@ -176,11 +180,32 @@ fn run(options: &Options, log: &mut Option<File>) -> io::Result<()> {
         if !warned && start.elapsed() >= Duration::from_secs(15) {
             report(
                 log,
-                "15 秒内未检测到图表窗口。请用 Alt+Tab 检查，或关闭图表进程后试用 Charts-Compat.cmd。",
+                "15 秒内未检测到图表窗口。请用 Alt+Tab 检查，或关闭桌面进程后使用 DepthLens.exe --gl。",
             );
             warned = true;
         }
         thread::sleep(Duration::from_millis(if warned { 1000 } else { 200 }));
+    }
+}
+
+#[cfg(windows)]
+fn show_error(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<_>>()
+    };
+    let body = wide(message);
+    let title = wide("DepthLens 启动失败");
+    // SAFETY: both UTF-16 buffers are NUL terminated and live through the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            body.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }
 
@@ -190,10 +215,14 @@ fn main() -> ExitCode {
     let no_pause = args.as_ref().is_ok_and(|o| o.no_pause);
     if let Err(err) = args.and_then(|o| run(&o, &mut log)) {
         report(&mut log, &format!("启动失败  {err}"));
+        #[cfg(windows)]
+        if !no_pause {
+            show_error(&err.to_string());
+        }
         if err.kind() != io::ErrorKind::NotFound {
-            println!("可尝试 Charts-Compat.cmd。离线图表检查请用 Charts-Offline.cmd。");
+            println!("可尝试 DepthLens.exe --gl。离线图表检查请用 Charts-Offline.cmd。");
             println!(
-                "图表日志通常位于 %LOCALAPPDATA%\\DepthLensDesktop-US\\logs\\flowsurface-current.log"
+                "图表日志通常位于 %LOCALAPPDATA%\\DepthLensDesktop-Complete\\logs\\flowsurface-current.log"
             );
         }
         if !no_pause && io::stdin().is_terminal() {
@@ -220,7 +249,7 @@ mod tests {
 
     #[test]
     fn incomplete_extract_has_actionable_error() {
-        let err = chart_command(Path::new("missing"), Path::new("data"), &Options::default())
+        let err = desktop_command(Path::new("missing"), Path::new("data"), &Options::default())
             .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert!(err.to_string().contains("bin\\flowsurface.exe"));
@@ -236,25 +265,23 @@ mod tests {
         fs::create_dir(&bin).unwrap();
         let file = bin.join("flowsurface.exe");
         fs::write(&file, b"stub").unwrap();
-        for (offline, gl, mode) in [
-            (false, false, "--check-charts"),
-            (false, true, "--check-charts"),
-            (true, false, "--fixture-charts"),
-        ] {
+        for (offline, gl) in [(false, false), (false, true), (true, false)] {
             let options = Options {
                 offline,
                 gl,
                 no_pause: true,
             };
-            let cmd = chart_command(&root, &data, &options).unwrap();
+            let cmd = desktop_command(&root, &data, &options).unwrap();
             assert_eq!(cmd.get_program(), file);
             assert_eq!(cmd.get_current_dir(), Some(root.as_path()));
-            assert_eq!(cmd.get_args().collect::<Vec<_>>(), [mode]);
+            let args = cmd.get_args().collect::<Vec<_>>();
+            if offline {
+                assert_eq!(args, ["--fixture-charts"]);
+            } else {
+                assert!(args.is_empty(), "default must open the full desktop");
+            }
             let vars = cmd.get_envs().collect::<std::collections::HashMap<_, _>>();
-            assert_eq!(
-                vars[std::ffi::OsStr::new("DEPTHLENS_OKX_US")],
-                Some(std::ffi::OsStr::new("1"))
-            );
+            assert_eq!(vars[std::ffi::OsStr::new("DEPTHLENS_OKX_US")], None);
             assert_eq!(
                 vars[std::ffi::OsStr::new("FLOWSURFACE_DATA_PATH")],
                 Some(data.as_os_str())

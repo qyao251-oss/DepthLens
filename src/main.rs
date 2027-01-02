@@ -7,6 +7,7 @@ mod chart;
 mod config_verification;
 mod connector;
 mod debug_terminal;
+mod desktop;
 #[cfg(any(target_os = "windows", test))]
 mod docking;
 mod indicators;
@@ -60,7 +61,7 @@ use windowing::WindowingMode;
 /// These are useful for debugging multi-window issues but noisy in normal use.
 const DEBUG_WINDOW_DIAGNOSTICS: bool = false;
 
-const STARTUP_MAX_VISIBLE: Duration = Duration::from_secs(6);
+const STARTUP_MAX_VISIBLE: Duration = Duration::from_millis(1600);
 const STARTUP_MIN_VISIBLE: Duration = Duration::from_millis(900);
 const STARTUP_READY_SETTLE: Duration = Duration::from_millis(650);
 const STARTUP_WINDOW_WIDTH: f32 = 500.0;
@@ -141,6 +142,7 @@ fn main() {
 }
 
 struct Flowsurface {
+    desktop: desktop::State,
     main_window: window::Window,
     sidebar: dashboard::Sidebar,
     layout_manager: LayoutManager,
@@ -265,6 +267,7 @@ enum StartupWarning {
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)]
 enum Message {
+    Desktop(desktop::Action),
     Sidebar(dashboard::sidebar::Message),
     MarketWsEvent(exchange::Event),
     Dashboard {
@@ -433,6 +436,7 @@ impl Flowsurface {
         }
 
         let mut state = Self {
+            desktop: desktop::State::default(),
             main_window: window::Window::new(main_window_id),
             layout_manager: saved_state.layout_manager,
             theme_editor: ThemeEditor::new(saved_state.custom_theme),
@@ -577,6 +581,7 @@ impl Flowsurface {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::Desktop(a) => return self.handle_desktop(a),
             Message::MarketWsEvent(event) => {
                 let main_window_id = self.main_window.id;
 
@@ -2144,6 +2149,7 @@ impl Flowsurface {
 
             let base = column![
                 header_title,
+                self.desktop_bar(),
                 match sidebar_pos {
                     sidebar::Position::Left => row![sidebar_view, dashboard_view,],
                     sidebar::Position::Right => row![dashboard_view, sidebar_view],
@@ -2329,11 +2335,10 @@ impl Flowsurface {
             return "Flowsurface Debug Terminal".to_string();
         }
 
-        let region = exchange::adapter::okx_endpoints().region;
         if let Some(id) = self.layout_manager.active_layout_id() {
-            format!("DepthLens · Flowdepth [{0}] · OKX {region}", id.name)
+            format!("DepthLens  ·  {}  |  Flowdepth", id.name)
         } else {
-            format!("DepthLens · Flowdepth · OKX {region}")
+            "DepthLens  |  Flowdepth".to_owned()
         }
     }
 

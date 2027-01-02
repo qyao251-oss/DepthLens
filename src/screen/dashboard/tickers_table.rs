@@ -406,6 +406,25 @@ impl TickersTable {
             .collect()
     }
 
+    pub(crate) fn desktop_status(&self, venue: Venue) -> String {
+        if !self.selected_exchanges.contains(&venue) {
+            return "已关闭".into();
+        }
+        if self.metadata.is_in_flight(venue) {
+            return "加载中".into();
+        }
+        if self.unavailable_exchanges.contains(&venue) {
+            return "请求失败".into();
+        }
+        let n = self
+            .metadata
+            .tickers()
+            .iter()
+            .filter(|(t, i)| t.exchange.venue() == venue && i.is_some())
+            .count();
+        format!("{n} 个标的")
+    }
+
     pub fn is_metadata_loading(&self) -> bool {
         self.metadata.any_in_flight()
     }

@@ -33,7 +33,7 @@ def main():
     ]
     docs = [
         "LICENSE", "README.md", "README.flowdepth.md", "RELEASE_NOTES.md",
-        "DEPTHLENS.md", "CONTRIBUTING.md", "docs/depthlens-offline.png",
+        "DEPTHLENS.md", "QUICKSTART-CN.md", "CONTRIBUTING.md", "docs/depthlens-offline.png",
     ]
     with tempfile.TemporaryDirectory(dir=release) as tmp:
         source = Path(tmp) / "DepthLensDesktop-Source.zip"
@@ -55,6 +55,8 @@ def main():
             for path in sorted(paths):
                 if path.startswith("assets/") and not path.endswith("/"):
                     package.writestr("bin/" + path, src.read("DepthLensDesktop/" + path))
+                elif path.startswith(("data/indicators/", "indicators/sources/")) and not path.endswith("/"):
+                    package.writestr(path, src.read("DepthLensDesktop/" + path))
             package.write(desktop, "bin/flowsurface.exe")
             package.write(probe, "bin/okx_probe.exe")
             package.write(source, "source/" + source.name, compress_type=zipfile.ZIP_STORED)

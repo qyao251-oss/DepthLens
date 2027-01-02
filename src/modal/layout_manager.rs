@@ -72,13 +72,16 @@ impl LayoutManager {
     pub fn new() -> Self {
         let default_layout = LayoutId {
             unique: Uuid::new_v4(),
-            name: "Layout 1".into(),
+            name: "BTC-USDT · 市场概览".into(),
         };
 
         Self {
             layouts: vec![Layout {
                 id: default_layout.clone(),
-                dashboard: Dashboard::empty(default_layout.unique),
+                dashboard: crate::layout::dashboard_from_data(
+                    crate::layout::default_workspace(),
+                    default_layout.unique,
+                ),
             }],
             active_layout_id: Some(default_layout.unique),
             edit_mode: Editing::None,
@@ -676,12 +679,12 @@ mod market_layout_tests {
     use exchange::{Ticker, TickerInfo, adapter::Exchange};
 
     #[test]
-    fn new_layout_dashboard_uses_layout_id_and_starts_with_one_pane() {
+    fn new_layout_dashboard_uses_layout_id_and_starts_with_market_panels() {
         let manager = LayoutManager::new();
         let layout = &manager.layouts[0];
 
         assert_eq!(layout.dashboard.layout_id(), layout.id.unique);
-        assert_eq!(layout.dashboard.panes.len(), 1);
+        assert_eq!(layout.dashboard.panes.len(), 4);
     }
 
     #[test]

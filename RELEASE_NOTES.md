@@ -1,3 +1,16 @@
+# Full desktop launcher candidate
+
+RC1 includes per-user setup, a linked order-flow layout, classic heatmap access, venue status and a separate synthetic demo. The Linux global ETH-USDT probe received depth, trades and candle updates via the test network proxy. This does not establish regional availability or Windows GUI behavior.
+
+- The default Windows entry opens the complete upstream desktop instead of the
+  isolated US chart check. The first-run workspace contains linked heatmap,
+  candlestick, footprint and time-and-sales panels; saved layouts are unchanged.
+- The default uses documented global OKX public endpoints, without automatic
+  region switching. Mainland China connectivity and native Windows rendering
+  require validation on the target machine.
+- Offline and US checks remain explicit, separate launchers. No trading or
+  credential handling was added.
+
 # DepthLens Desktop · Windows x64 test build
 
 **2027-01-02 · Experimental · Native Windows live verification pending**

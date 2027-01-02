@@ -15,7 +15,8 @@ fn label(kind: ContentKind) -> &'static str {
         ContentKind::GexChart => "期权 GEX",
         ContentKind::ComparisonChart => "行情对比",
         ContentKind::NewsTracker => "市场新闻",
-        ContentKind::Starter | ContentKind::HeatmapChart => unreachable!("not addable"),
+        ContentKind::HeatmapChart => "经典热力图",
+        ContentKind::Starter => unreachable!("not addable"),
     }
 }
 
@@ -23,13 +24,14 @@ fn description(kind: ContentKind) -> &'static str {
     match kind {
         ContentKind::CandlestickChart => "按时间查看开高低收",
         ContentKind::FootprintChart => "逐根查看各价位成交量",
-        ContentKind::ShaderHeatmap => "各价位挂单随时间的变化",
+        ContentKind::ShaderHeatmap => "挂单变化与成交气泡",
         ContentKind::Ladder => "实时买卖盘深度",
         ContentKind::TimeAndSales => "查看已发生成交",
         ContentKind::GexChart => "BTC / ETH / SOL 期权敞口",
         ContentKind::ComparisonChart => "对比多个市场",
         ContentKind::NewsTracker => "加密市场新闻及影响",
-        ContentKind::Starter | ContentKind::HeatmapChart => unreachable!("not addable"),
+        ContentKind::HeatmapChart => "原版画布渲染器",
+        ContentKind::Starter => unreachable!("not addable"),
     }
 }
 

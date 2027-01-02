@@ -246,7 +246,7 @@ impl ContentKind {
         ContentKind::Ladder,
     ];
 
-    pub const ADDABLE: [ContentKind; 8] = [
+    pub const ADDABLE: [ContentKind; 9] = [
         ContentKind::CandlestickChart,
         ContentKind::FootprintChart,
         ContentKind::ShaderHeatmap,
@@ -255,6 +255,7 @@ impl ContentKind {
         ContentKind::GexChart,
         ContentKind::ComparisonChart,
         ContentKind::NewsTracker,
+        ContentKind::HeatmapChart,
     ];
 }
 

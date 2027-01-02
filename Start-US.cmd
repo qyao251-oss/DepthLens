@@ -53,12 +53,7 @@ if errorlevel 3 goto soak
 if errorlevel 2 goto quick
 if not errorlevel 1 goto failed
 if not exist "bin\flowsurface.exe" if not exist "target\release\flowsurface.exe" goto missing
-if not exist "DepthLens.exe" goto charts
-echo Starting DepthLens. Please wait for the chart window.
-".\DepthLens.exe" --no-pause
-if not "%errorlevel%"=="0" goto failed
-exit /b 0
-:charts
+echo Opening the US chart check.
 if not exist "Charts-US.cmd" goto missing
 call ".\Charts-US.cmd"
 exit /b %errorlevel%
